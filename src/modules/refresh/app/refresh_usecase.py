@@ -123,19 +123,20 @@ class RefreshUsecase:
         self.user_repo = user_repo
 
     def __call__(self, refresh_token: str) -> Tuple[str, str]:
-        
-        claims = # TODO chama a função _verify_kms_jwt pra verificar o token
+
+        claims = _verify_kms_jwt(refresh_token)
 
         if claims.get("typ") != "refresh":
             raise InvalidJwtFormat("refresh_token")
-        
-        # TODO pega o user_id da variavel claims - claims.get(...)
-        # valida se ta e formato string e se ta ali (nao nulo) - raise InvalidJwtFormat se nao tiver
 
-        # TODO chama o session_repo e da um get_session com o user id
+        user_id = claims.get("user_id")
+        if not isinstance(user_id, str) or not user_id:
+            raise InvalidJwtFormat("refresh_token")
 
-        # TODO se o session.refresh_token for diferente do que veio na nossa requisição
-        # raise ForbiddenAction("refresh_token")
+        session = self.session_repo.get_session(user_id)
+
+        if session.refresh_token != refresh_token:
+            raise ForbiddenAction("refresh_token")
 
         user = self.user_repo.get_user(user_id)
         if user is None:
@@ -151,7 +152,9 @@ class RefreshUsecase:
         )
 
         new_refresh_token = _sign_refresh_token(str(user.user_id))
-        
-        # TODO chama um session_repo.update_session e passa user_id + novo refresh que foi gerado
+
+        self.session_repo.update_session(
+            Session(refresh_token=new_refresh_token, user_id=str(user.user_id))
+        )
 
         return access_token, new_refresh_token

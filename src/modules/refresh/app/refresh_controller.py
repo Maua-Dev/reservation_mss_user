@@ -46,8 +46,15 @@ class RefreshController:
                     request.data.get("Cookie") or request.data.get("cookie")
                 )
 
-            # TODO valida se veio e se ta no formato string
-            #      MissingParameters("refresh_token") / WrongTypeParameter(...)
+            if refresh_token is None:
+                raise MissingParameters("refresh_token")
+
+            if type(refresh_token) is not str:
+                raise WrongTypeParameter(
+                    fieldName="refresh_token",
+                    fieldTypeExpected=str,
+                    fieldTypeReceived=type(refresh_token),
+                )
 
             access_token, new_refresh_token = self.usecase(refresh_token=refresh_token)
             viewmodel = RefreshViewmodel(access_token=access_token)
