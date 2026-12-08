@@ -91,3 +91,10 @@ class IacStack(Stack):
             "kms:Sign",
             "kms:GetPublicKey",
         )
+
+        self.kms_construct.jwt_sign_key.grant(
+            self.lambda_construct.refresh_function,
+            "kms:Sign",
+            "kms:Verify",
+            "kms:GetPublicKey",
+        )
