@@ -1,122 +1,152 @@
+import base64
+import json
 import os
 import re
-import json
-import urllib3
+import time
+
+import boto3
 
 from src.shared.environments import Environments
 
-# essa função serve para determinar o caso de uso do checkup de usuário no nosso próprio banco
+_JWT_B64 = re.compile(r"^[A-Za-z0-9_-]+$")
+
 
 def _is_onboarding_route(method_arn: str) -> bool:
     """User may not exist in our DB yet (first login / self-registration)."""
     return "/auth-user" in method_arn or "/create-user" in method_arn
 
 
+def _b64url_decode(data: str) -> bytes:
+    padding = "=" * (-len(data) % 4)
+    return base64.urlsafe_b64decode(data + padding)
+
+
+def _is_jwt_shape(token: str) -> bool:
+    parts = token.split(".")
+    if len(parts) != 3:
+        return False
+
+    for part in parts:
+        if not part or _JWT_B64.fullmatch(part) is None:
+            return False
+        try:
+            _b64url_decode(part)
+        except Exception:
+            return False
+
+    return True
+
+
+def _verify_access_token(token: str) -> dict:
+    if not _is_jwt_shape(token):
+        raise Exception("Invalid JWT shape")
+
+    key_arn = os.environ.get("LOGIN_KMS_SIGN_KEY_ARN")
+    if not key_arn:
+        raise Exception("LOGIN_KMS_SIGN_KEY_ARN environment variable not set")
+
+    header_b64, payload_b64, signature_b64 = token.split(".")
+    segments = f"{header_b64}.{payload_b64}"
+
+    boto3.client("kms").verify(
+        KeyId=key_arn,
+        Message=segments.encode("utf-8"),
+        MessageType="RAW",
+        Signature=_b64url_decode(signature_b64),
+        SigningAlgorithm="RSASSA_PKCS1_V1_5_SHA_256",
+    )
+
+    payload = json.loads(_b64url_decode(payload_b64))
+    if not isinstance(payload, dict):
+        raise Exception("Invalid JWT payload")
+
+    if payload.get("typ") == "refresh":
+        raise Exception("Refresh token is not allowed as access token")
+
+    exp = payload.get("exp")
+    if exp is None or int(time.time()) >= int(exp):
+        raise Exception("Access token expired")
+
+    user_id = payload.get("user_id")
+    role = payload.get("role")
+    if not isinstance(user_id, str) or not user_id.strip():
+        raise Exception("Missing user_id in access token")
+    if role is None or (isinstance(role, str) and not role.strip()):
+        raise Exception("Missing role in access token")
+
+    return payload
+
+
 def lambda_handler(event, context):
     """
-    This function is used to authorize the user to access the API Gateway.
-    It uses the Microsoft Graph API to fetch the user information and check if the user is from Maua.
-
-    Args:
-        event (dict): The event data passed to the Lambda function.
-        context (object): The context object representing the current invocation.
-
-    Returns:
-        dict: The response object containing the policy document.
+    Authorizer do API Gateway: valida o access JWT assinado pelo nosso KMS
+    e injeta user_id + role no context (user_from_authorizer).
     """
-
     try:
-        # Fetching the Microsoft Graph endpoint from the environment variables
-        GRAPH_MICROSOFT_ENDPOINT = os.environ.get("GRAPH_MICROSOFT_ENDPOINT", None)
-        if not GRAPH_MICROSOFT_ENDPOINT:
-            raise Exception("MS_GRAPH_ENDPOINT environment variable not set")
-
-        # Creating a HTTP client
-        http = urllib3.PoolManager()
-
-        # Extracting the token from the event data
         token = event["authorizationToken"].replace("Bearer ", "")
+        method_arn = event["methodArn"]
 
-        print(f"token: {token}")
-        print(f"graph_endpoint: {GRAPH_MICROSOFT_ENDPOINT}")
+        claims = _verify_access_token(token)
+        user_id = str(claims["user_id"]).strip()
+        role = claims["role"]
+        if hasattr(role, "value"):
+            role = role.value
+        role = str(role)
 
-        # Fetching the user information from the Microsoft Graph API
-        graph_endpoint = GRAPH_MICROSOFT_ENDPOINT
-        methodArn = event["methodArn"]
-        headers = {"Authorization": f"Bearer {token}"}
-        response = http.request("GET", graph_endpoint, headers=headers)
+        user_data = {
+            "id": user_id,
+            "user_id": user_id,
+            "role": role,
+        }
 
-        # Checking if the request was successful
-        print(f"graph_status: {response.status}")
-        print(f"graph_response_body: {response.data.decode('utf-8')}")
-        if response.status != 200:
-            raise Exception(f"Failed to fetch user information - status: {response.status}")
-
-        # Parsing the user data
-        user_data = json.loads(response.data.decode("utf-8"))
-
-        print("CHECK BEFORE REGEX")
-        print(user_data)
-
-        # Checking if the user is from Maua
-        email_regex = r"^[^@\s]+@maua\.br$"
-        if not re.match(email_regex, user_data.get("mail", "")):
-            return generate_policy("user", "Deny", methodArn)
-
-        if not _is_onboarding_route(methodArn):
-            print("USER_ID: ", user_data.get("id", "did not find id"))
+        if not _is_onboarding_route(method_arn):
             user_repo = Environments.get_user_repo_instance()
-            user_repo.get_user(user_id=user_data.get("id"))
-            print("CHECK PASSED REGEX AND GET USER")
+            user = user_repo.get_user(user_id=user_id)
+            if user is None:
+                raise Exception("User not found")
+
+            user_data.update(
+                {
+                    "name": user.name,
+                    "email": user.email,
+                    "ra": user.ra,
+                    "confirm_user": user.confirm_user,
+                    "role": user.role.value if hasattr(user.role, "value") else user.role,
+                }
+            )
 
         policy = generate_policy(
-            user_data.get("id", "user"), "Allow", methodArn, {"user": json.dumps(user_data)}
+            user_id,
+            "Allow",
+            method_arn,
+            {"user": json.dumps(user_data)},
         )
-
         print(policy)
-
         return policy
 
-    # Handling exceptions
     except Exception as e:
         print(f"Error: {e}")
-        methodArn = event["methodArn"]
-        return generate_policy("user", "Deny", methodArn)
+        method_arn = event.get("methodArn")
+        return generate_policy("user", "Deny", method_arn)
 
 
 def generate_policy(principal_id, effect, method_arn, context=None):
-    '''
-    This function generates the policy document based on the principal ID, effect, method ARN, and context.
-
-    Args:
-        principal_id (str): The principal ID.
-        effect (str): The effect (Allow or Deny).
-        method_arn (str): The method ARN.
-        context (dict): The context object.
-
-    Returns:
-        dict: The policy document.
-    '''
-
-    # Generating the policy document
     auth_response = {"principalId": principal_id}
 
     if effect:
-        policy_document = {
-            "Version": "2012-10-17",  # Version of the policy
+        auth_response["policyDocument"] = {
+            "Version": "2012-10-17",
             "Statement": [
                 {
-                    "Action": "execute-api:Invoke",  # Action to allow
-                    "Effect": effect,  # Effect (Allow or Deny)
-                    "Resource": method_arn,  # Resource path
+                    "Action": "execute-api:Invoke",
+                    "Effect": effect,
+                    "Resource": method_arn,
                 }
             ],
         }
-        auth_response["policyDocument"] = policy_document
 
     if context:
-        auth_response["context"] = context  # Adding the context to the response
+        auth_response["context"] = context
 
     print("PASSED AUTH RESPONSE")
-
     return auth_response

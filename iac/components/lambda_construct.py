@@ -78,7 +78,7 @@ class LambdaConstruct(Construct):
             layer_version_arn=f"arn:aws:lambda:{Aws.REGION}:017000801446:layer:AWSLambdaPowertoolsPythonV3-python313-x86_64:30"
         )
 
-        authorizer_lambda = lambda_.Function(
+        self.authorizer_function = lambda_.Function(
             self, 
             id=f"LambdaGraphAuthorizer-{self.stack_name}-{self.stage}",
             function_name=f"lambda_graph_authorizer-{self.stack_name}-{self.stage}",
@@ -89,6 +89,7 @@ class LambdaConstruct(Construct):
             environment=environment_variables,
             timeout=Duration.seconds(15)
         )
+        authorizer_lambda = self.authorizer_function
 
         token_authorizer_lambda = apigw.TokenAuthorizer(
             self, 
