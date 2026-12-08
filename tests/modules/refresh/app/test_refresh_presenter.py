@@ -78,6 +78,8 @@ class Test_RefreshPresenter:
 
         assert response["statusCode"] == 200
         assert body["access_token"] == "signed.access.token"
+        assert body["user"]["name"] == user.name
+        assert body["user"]["role"] == user.role.value
         assert body["message"] == "Tokens refreshed successfully"
         assert "refresh_token" not in body
         assert response["headers"]["Set-Cookie"].startswith("refresh_token=signed.refresh.token")

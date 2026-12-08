@@ -56,8 +56,8 @@ class RefreshController:
                     fieldTypeReceived=type(refresh_token),
                 )
 
-            access_token, new_refresh_token = self.usecase(refresh_token=refresh_token)
-            viewmodel = RefreshViewmodel(access_token=access_token)
+            access_token, new_refresh_token, user = self.usecase(refresh_token=refresh_token)
+            viewmodel = RefreshViewmodel(access_token=access_token, user=user)
 
             return OK(
                 viewmodel.to_dict(),

@@ -99,10 +99,11 @@ class TestRefreshUsecase:
             "src.modules.refresh.app.refresh_usecase._sign_refresh_token",
             return_value="signed.refresh.token",
         ):
-            access_token, new_refresh_token = usecase(refresh_token=refresh_token)
+            access_token, new_refresh_token, returned_user = usecase(refresh_token=refresh_token)
 
         assert access_token == "signed.access.token"
         assert new_refresh_token == "signed.refresh.token"
+        assert returned_user.user_id == user.user_id
         assert session_repo.get_session(user.user_id).refresh_token == "signed.refresh.token"
 
         sign_access_mock.assert_called_once()

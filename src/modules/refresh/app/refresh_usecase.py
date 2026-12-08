@@ -8,6 +8,7 @@ from typing import Tuple
 import boto3
 
 from src.shared.domain.entities.session import Session
+from src.shared.domain.entities.user import User
 from src.shared.domain.repositories.session_repository_interface import ISessionRepository
 from src.shared.domain.repositories.user_repository_interface import IUserRepository
 from src.shared.helpers.errors.usecase_errors import (
@@ -122,7 +123,7 @@ class RefreshUsecase:
         self.session_repo = session_repo
         self.user_repo = user_repo
 
-    def __call__(self, refresh_token: str) -> Tuple[str, str]:
+    def __call__(self, refresh_token: str) -> Tuple[str, str, User]:
 
         claims = _verify_kms_jwt(refresh_token)
 
@@ -157,4 +158,4 @@ class RefreshUsecase:
             Session(refresh_token=new_refresh_token, user_id=str(user.user_id))
         )
 
-        return access_token, new_refresh_token
+        return access_token, new_refresh_token, user

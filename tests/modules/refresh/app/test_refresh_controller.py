@@ -31,14 +31,17 @@ class TestRefreshController:
         assert "refresh_token" in response.body
 
     def test_refresh_controller_happy_path_body(self):
+        user = UserRepositoryMock().users_list[0]
         usecase = MagicMock()
-        usecase.return_value = ("signed.access.token", "signed.refresh.token")
+        usecase.return_value = ("signed.access.token", "signed.refresh.token", user)
         controller = RefreshController(usecase=usecase)
 
         response = controller(HttpRequest(body={"refresh_token": "aaa.bbb.ccc"}))
 
         assert response.status_code == 200
         assert response.body["access_token"] == "signed.access.token"
+        assert response.body["user"]["name"] == user.name
+        assert response.body["user"]["role"] == user.role.value
         assert response.body["message"] == "Tokens refreshed successfully"
         assert "refresh_token" not in response.body
         assert "Set-Cookie" in response.headers
@@ -49,8 +52,9 @@ class TestRefreshController:
         usecase.assert_called_once_with(refresh_token="aaa.bbb.ccc")
 
     def test_refresh_controller_happy_path_cookie(self):
+        user = UserRepositoryMock().users_list[0]
         usecase = MagicMock()
-        usecase.return_value = ("signed.access.token", "signed.refresh.token")
+        usecase.return_value = ("signed.access.token", "signed.refresh.token", user)
         controller = RefreshController(usecase=usecase)
 
         response = controller(
@@ -62,6 +66,8 @@ class TestRefreshController:
 
         assert response.status_code == 200
         assert response.body["access_token"] == "signed.access.token"
+        assert response.body["user"]["name"] == user.name
+        assert response.body["user"]["role"] == user.role.value
         assert "Set-Cookie" in response.headers
         assert "SameSite=None" in response.headers["Set-Cookie"]
         usecase.assert_called_once_with(refresh_token="aaa.bbb.ccc")
