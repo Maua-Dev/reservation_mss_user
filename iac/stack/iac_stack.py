@@ -68,9 +68,11 @@ class IacStack(Stack):
             "REGION": Aws.REGION,
             "CORS_ALLOW_ORIGIN": self.apigw_construct.cors_allow_origin,
             
-            # essa variável vem do github actions como um secret
+            # essas variáveis vêm do github actions como secrets
             
             "GRAPH_MICROSOFT_ENDPOINT": os.getenv("GRAPH_MICROSOFT_ENDPOINT"),
+            "MICROSOFT_CLIENT_ID": os.getenv("MICROSOFT_CLIENT_ID"),
+            "MICROSOFT_TENANT_ID": os.getenv("MICROSOFT_TENANT_ID"),
             "LOGIN_KMS_SIGN_KEY_ARN": self.kms_construct.jwt_sign_key.key_arn,
         }
 
