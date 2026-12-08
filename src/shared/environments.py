@@ -85,6 +85,9 @@ class Environments:
         if Environments.get_envs().stage == STAGE.TEST:
             from src.shared.infra.repositories.session_repository_mock import SessionRepositoryMock
             return SessionRepositoryMock
+        elif Environments.get_envs().stage in [STAGE.DEV, STAGE.HOMOLOG, STAGE.PROD]:
+            from src.shared.infra.repositories.session_repository_dynamo import SessionRepositoryDynamo
+            return SessionRepositoryDynamo
         else:
             raise Exception("No repository found for this stage")
 
