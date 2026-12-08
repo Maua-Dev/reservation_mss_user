@@ -2,7 +2,6 @@ import base64
 import json
 import os
 import re
-import secrets
 import time
 from typing import Tuple
 
@@ -10,9 +9,15 @@ import boto3
 import jwt
 from jwt import PyJWKClient
 
+from src.shared.domain.entities.session import Session
 from src.shared.domain.entities.user import User
+from src.shared.domain.repositories.session_repository_interface import ISessionRepository
 from src.shared.domain.repositories.user_repository_interface import IUserRepository
-from src.shared.helpers.errors.usecase_errors import EnvVarNotFound, InvalidJwtFormat, NoItemsFound
+from src.shared.helpers.errors.usecase_errors import (
+    EnvVarNotFound,
+    InvalidJwtFormat,
+    NoItemsFound,
+)
 
 MICROSOFT_TENANT_ID = os.environ.get("MICROSOFT_TENANT_ID")
 MICROSOFT_CLIENT_ID = os.environ.get("MICROSOFT_CLIENT_ID")
@@ -29,6 +34,7 @@ _MICROSOFT_ISSUERS = (
 _JWT_B64 = re.compile(r"^[A-Za-z0-9_-]+$")
 
 _ACCESS_TOKEN_TTL_SECONDS = 30 * 60
+_REFRESH_TOKEN_TTL_SECONDS = 7 * 24 * 60 * 60
 
 
 def _is_jwt_shape(token: str) -> bool:
@@ -52,7 +58,7 @@ def _b64url(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
 
 
-def _sign_access_token(payload: dict) -> str:
+def _sign_jwt(payload: dict) -> str:
     key_arn = os.environ.get("LOGIN_KMS_SIGN_KEY_ARN")
     if not key_arn:
         raise EnvVarNotFound("LOGIN_KMS_SIGN_KEY_ARN")
@@ -69,6 +75,20 @@ def _sign_access_token(payload: dict) -> str:
         SigningAlgorithm="RSASSA_PKCS1_V1_5_SHA_256",
     )
     return segments + "." + _b64url(resp["Signature"])
+
+
+def _sign_access_token(payload: dict) -> str:
+    return _sign_jwt(payload)
+
+
+def _sign_refresh_token(user_id: str) -> str:
+    return _sign_jwt(
+        {
+            "user_id": user_id,
+            "typ": "refresh",
+            "exp": int(time.time()) + _REFRESH_TOKEN_TTL_SECONDS,
+        }
+    )
 
 
 def _verify_microsoft_id_token(id_token: str) -> dict:
@@ -93,8 +113,9 @@ def _extract_email(claims: dict) -> str | None:
 
 
 class LoginUsecase:
-    def __init__(self, repo: IUserRepository):
-        self.repo = repo
+    def __init__(self, user_repo: IUserRepository, session_repo: ISessionRepository):
+        self.user_repo = user_repo
+        self.session_repo = session_repo
 
     def __call__(self, id_token: str) -> Tuple[str, str, User]:
         if not _is_jwt_shape(id_token):
@@ -111,11 +132,11 @@ class LoginUsecase:
         user = None
 
         if isinstance(microsoft_oid, str) and microsoft_oid.strip():
-            user = self.repo.get_user(user_id=microsoft_oid.strip())
+            user = self.user_repo.get_user(user_id=microsoft_oid.strip())
 
         if user is None and email is not None:
             email_lower = email.lower()
-            for candidate in self.repo.get_all_users():
+            for candidate in self.user_repo.get_all_users():
                 if candidate.email and candidate.email.lower() == email_lower:
                     user = candidate
                     break
@@ -131,6 +152,13 @@ class LoginUsecase:
                 "exp": int(time.time()) + _ACCESS_TOKEN_TTL_SECONDS,
             }
         )
-        refresh_token = secrets.token_hex(32)
+        refresh_token = _sign_refresh_token(str(user.user_id))
+
+        session = Session(refresh_token=refresh_token, user_id=str(user.user_id))
+        try:
+            self.session_repo.get_session(user.user_id)
+            self.session_repo.update_session(session)
+        except NoItemsFound:
+            self.session_repo.create_session(session)
 
         return access_token, refresh_token, user

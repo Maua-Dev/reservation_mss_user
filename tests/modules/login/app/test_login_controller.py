@@ -3,13 +3,16 @@ from unittest.mock import MagicMock
 from src.modules.login.app.login_controller import LoginController
 from src.modules.login.app.login_usecase import LoginUsecase
 from src.shared.helpers.external_interfaces.http_models import HttpRequest
+from src.shared.infra.repositories.session_repository_mock import SessionRepositoryMock
 from src.shared.infra.repositories.user_repository_mock import UserRepositoryMock
 
 
 class TestLoginController:
     def test_login_controller_missing_id_token(self):
-        repo = UserRepositoryMock()
-        usecase = LoginUsecase(repo=repo)
+        usecase = LoginUsecase(
+            user_repo=UserRepositoryMock(),
+            session_repo=SessionRepositoryMock(),
+        )
         controller = LoginController(usecase=usecase)
 
         response = controller(HttpRequest(body={}))
@@ -18,8 +21,10 @@ class TestLoginController:
         assert response.body == "Field id_token is missing"
 
     def test_login_controller_wrong_type_id_token(self):
-        repo = UserRepositoryMock()
-        usecase = LoginUsecase(repo=repo)
+        usecase = LoginUsecase(
+            user_repo=UserRepositoryMock(),
+            session_repo=SessionRepositoryMock(),
+        )
         controller = LoginController(usecase=usecase)
 
         response = controller(HttpRequest(body={"id_token": 123}))
@@ -28,11 +33,10 @@ class TestLoginController:
         assert "id_token" in response.body
 
     def test_login_controller_happy_path(self):
-        repo = UserRepositoryMock()
-        user = repo.users_list[0]
+        user = UserRepositoryMock().users_list[0]
 
         usecase = MagicMock()
-        usecase.return_value = ("signed.access.token", "a" * 64, user)
+        usecase.return_value = ("signed.access.token", "signed.refresh.token", user)
         controller = LoginController(usecase=usecase)
 
         response = controller(HttpRequest(body={"id_token": "aaa.bbb.ccc"}))
@@ -42,7 +46,7 @@ class TestLoginController:
         assert response.body["user"]["name"] == user.name
         assert response.body["user"]["role"] == user.role.value
         assert "Set-Cookie" in response.headers
-        assert response.headers["Set-Cookie"].startswith("refresh_token=")
+        assert response.headers["Set-Cookie"].startswith("refresh_token=signed.refresh.token")
         assert "HttpOnly" in response.headers["Set-Cookie"]
         assert "Secure" in response.headers["Set-Cookie"]
         assert "SameSite=None" in response.headers["Set-Cookie"]

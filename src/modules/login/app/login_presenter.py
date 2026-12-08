@@ -6,8 +6,9 @@ from src.shared.helpers.external_interfaces.http_lambda_requests import (
     LambdaHttpResponse,
 )
 
-repo = Environments.get_user_repo_instance()
-usecase = LoginUsecase(repo)
+user_repo = Environments.get_user_repo_instance()
+session_repo = Environments.get_session_repo_instance()
+usecase = LoginUsecase(user_repo=user_repo, session_repo=session_repo)
 controller = LoginController(usecase)
 
 
