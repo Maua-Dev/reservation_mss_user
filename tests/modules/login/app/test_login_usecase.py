@@ -26,7 +26,7 @@ class TestLoginUsecase:
         )
 
         with patch(
-            "src.modules.login.app.login_usecase._verify_microsoft_id_token",
+            "src.modules.login.app.login_usecase.verify_microsoft_id_token",
             return_value={
                 "oid": "00000000-0000-0000-0000-000000000000",
                 "preferred_username": "missing@maua.br",
@@ -42,7 +42,7 @@ class TestLoginUsecase:
         usecase = LoginUsecase(user_repo=user_repo, session_repo=session_repo)
 
         with patch(
-            "src.modules.login.app.login_usecase._verify_microsoft_id_token",
+            "src.modules.login.app.login_usecase.verify_microsoft_id_token",
             return_value={
                 "oid": user.user_id,
                 "preferred_username": user.email,
@@ -70,7 +70,7 @@ class TestLoginUsecase:
         usecase = LoginUsecase(user_repo=user_repo, session_repo=session_repo)
 
         with patch(
-            "src.modules.login.app.login_usecase._verify_microsoft_id_token",
+            "src.modules.login.app.login_usecase.verify_microsoft_id_token",
             return_value={
                 "oid": "00000000-0000-0000-0000-000000000099",
                 "email": user.email,
@@ -99,7 +99,7 @@ class TestLoginUsecase:
         usecase = LoginUsecase(user_repo=user_repo, session_repo=session_repo)
 
         with patch(
-            "src.modules.login.app.login_usecase._verify_microsoft_id_token",
+            "src.modules.login.app.login_usecase.verify_microsoft_id_token",
             return_value={"oid": user.user_id, "preferred_username": user.email},
         ), patch(
             "src.modules.login.app.login_usecase.sign_access_token",

@@ -5,6 +5,8 @@ import re
 import time
 
 import boto3
+import jwt
+from jwt import PyJWKClient
 
 from src.shared.helpers.errors.usecase_errors import EnvVarNotFound, InvalidJwtFormat
 
@@ -12,6 +14,18 @@ _JWT_B64 = re.compile(r"^[A-Za-z0-9_-]+$")
 
 ACCESS_TOKEN_TTL_SECONDS = 30 * 60
 REFRESH_TOKEN_TTL_SECONDS = 7 * 24 * 60 * 60
+
+MICROSOFT_TENANT_ID = os.environ.get("MICROSOFT_TENANT_ID")
+MICROSOFT_CLIENT_ID = os.environ.get("MICROSOFT_CLIENT_ID")
+
+_MICROSOFT_JWKS_URI = (
+    f"https://login.microsoftonline.com/{MICROSOFT_TENANT_ID}/discovery/v2.0/keys"
+)
+
+_MICROSOFT_ISSUERS = (
+    f"https://login.microsoftonline.com/{MICROSOFT_TENANT_ID}/v2.0",
+    f"https://sts.windows.net/{MICROSOFT_TENANT_ID}/",
+)
 
 
 def is_jwt_shape(token: str) -> bool:
@@ -113,3 +127,24 @@ def sign_refresh_token(user_id: str) -> str:
             "exp": int(time.time()) + REFRESH_TOKEN_TTL_SECONDS,
         }
     )
+
+
+def verify_microsoft_id_token(id_token: str) -> dict:
+    jwks_client = PyJWKClient(_MICROSOFT_JWKS_URI)
+    signing_key = jwks_client.get_signing_key_from_jwt(id_token)
+    return jwt.decode(
+        id_token,
+        signing_key.key,
+        algorithms=["RS256"],
+        audience=MICROSOFT_CLIENT_ID,
+        issuer=_MICROSOFT_ISSUERS,
+        options={"require": ["exp", "iss", "aud"]},
+    )
+
+
+def extract_email(claims: dict) -> str | None:
+    for key in ("preferred_username", "email", "upn"):
+        value = claims.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return None

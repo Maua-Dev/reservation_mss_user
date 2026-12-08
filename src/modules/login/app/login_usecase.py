@@ -1,8 +1,4 @@
-import os
 from typing import Tuple
-
-import jwt
-from jwt import PyJWKClient
 
 from src.shared.domain.entities.session import Session
 from src.shared.domain.entities.user import User
@@ -10,43 +6,12 @@ from src.shared.domain.repositories.session_repository_interface import ISession
 from src.shared.domain.repositories.user_repository_interface import IUserRepository
 from src.shared.helpers.errors.usecase_errors import InvalidJwtFormat, NoItemsFound
 from src.shared.helpers.functions.token_utils import (
+    extract_email,
     is_jwt_shape,
     sign_access_token,
     sign_refresh_token,
+    verify_microsoft_id_token,
 )
-
-MICROSOFT_TENANT_ID = os.environ.get("MICROSOFT_TENANT_ID")
-MICROSOFT_CLIENT_ID = os.environ.get("MICROSOFT_CLIENT_ID")
-
-_MICROSOFT_JWKS_URI = (
-    f"https://login.microsoftonline.com/{MICROSOFT_TENANT_ID}/discovery/v2.0/keys"
-)
-
-_MICROSOFT_ISSUERS = (
-    f"https://login.microsoftonline.com/{MICROSOFT_TENANT_ID}/v2.0",
-    f"https://sts.windows.net/{MICROSOFT_TENANT_ID}/",
-)
-
-
-def _verify_microsoft_id_token(id_token: str) -> dict:
-    jwks_client = PyJWKClient(_MICROSOFT_JWKS_URI)
-    signing_key = jwks_client.get_signing_key_from_jwt(id_token)
-    return jwt.decode(
-        id_token,
-        signing_key.key,
-        algorithms=["RS256"],
-        audience=MICROSOFT_CLIENT_ID,
-        issuer=_MICROSOFT_ISSUERS,
-        options={"require": ["exp", "iss", "aud"]},
-    )
-
-
-def _extract_email(claims: dict) -> str | None:
-    for key in ("preferred_username", "email", "upn"):
-        value = claims.get(key)
-        if isinstance(value, str) and value.strip():
-            return value.strip()
-    return None
 
 
 class LoginUsecase:
@@ -59,12 +24,12 @@ class LoginUsecase:
             raise InvalidJwtFormat("id_token")
 
         try:
-            claims = _verify_microsoft_id_token(id_token)
+            claims = verify_microsoft_id_token(id_token)
         except Exception as err:
             raise InvalidJwtFormat("id_token") from err
 
         microsoft_oid = claims.get("oid") or claims.get("sub")
-        email = _extract_email(claims)
+        email = extract_email(claims)
 
         user = None
 
