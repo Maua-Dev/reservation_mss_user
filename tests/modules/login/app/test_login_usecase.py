@@ -3,6 +3,7 @@ from unittest.mock import patch
 import pytest
 
 from src.modules.login.app.login_usecase import LoginUsecase
+from src.shared.domain.entities.session import Session
 from src.shared.helpers.errors.usecase_errors import InvalidJwtFormat, NoItemsFound
 from src.shared.infra.repositories.session_repository_mock import SessionRepositoryMock
 from src.shared.infra.repositories.user_repository_mock import UserRepositoryMock
@@ -10,17 +11,19 @@ from src.shared.infra.repositories.user_repository_mock import UserRepositoryMoc
 
 class TestLoginUsecase:
     def test_login_usecase_invalid_jwt_shape(self):
-        user_repo = UserRepositoryMock()
-        session_repo = SessionRepositoryMock()
-        usecase = LoginUsecase(user_repo=user_repo, session_repo=session_repo)
+        usecase = LoginUsecase(
+            user_repo=UserRepositoryMock(),
+            session_repo=SessionRepositoryMock(),
+        )
 
         with pytest.raises(InvalidJwtFormat):
             usecase(id_token="not-a-jwt")
 
     def test_login_usecase_user_not_found(self):
-        user_repo = UserRepositoryMock()
-        session_repo = SessionRepositoryMock()
-        usecase = LoginUsecase(user_repo=user_repo, session_repo=session_repo)
+        usecase = LoginUsecase(
+            user_repo=UserRepositoryMock(),
+            session_repo=SessionRepositoryMock(),
+        )
 
         with patch(
             "src.modules.login.app.login_usecase._verify_microsoft_id_token",
@@ -45,10 +48,10 @@ class TestLoginUsecase:
                 "preferred_username": user.email,
             },
         ), patch(
-            "src.modules.login.app.login_usecase._sign_access_token",
+            "src.modules.login.app.login_usecase.sign_access_token",
             return_value="signed.access.token",
         ) as sign_access_mock, patch(
-            "src.modules.login.app.login_usecase._sign_refresh_token",
+            "src.modules.login.app.login_usecase.sign_refresh_token",
             return_value="signed.refresh.token",
         ):
             access_token, refresh_token, returned_user = usecase(id_token="aaa.bbb.ccc")
@@ -58,11 +61,7 @@ class TestLoginUsecase:
         assert returned_user.user_id == user.user_id
         assert session_repo.get_session(user.user_id).refresh_token == "signed.refresh.token"
 
-        sign_access_mock.assert_called_once()
-        payload = sign_access_mock.call_args[0][0]
-        assert payload["user_id"] == user.user_id
-        assert payload["role"] == user.role.value
-        assert "exp" in payload
+        sign_access_mock.assert_called_once_with(str(user.user_id), user.role)
 
     def test_login_usecase_fallback_lookup_by_email(self):
         user_repo = UserRepositoryMock()
@@ -77,10 +76,10 @@ class TestLoginUsecase:
                 "email": user.email,
             },
         ), patch(
-            "src.modules.login.app.login_usecase._sign_access_token",
+            "src.modules.login.app.login_usecase.sign_access_token",
             return_value="signed.access.token",
         ), patch(
-            "src.modules.login.app.login_usecase._sign_refresh_token",
+            "src.modules.login.app.login_usecase.sign_refresh_token",
             return_value="signed.refresh.token",
         ):
             access_token, refresh_token, returned_user = usecase(id_token="aaa.bbb.ccc")
@@ -91,8 +90,6 @@ class TestLoginUsecase:
         assert session_repo.get_session(user.user_id).refresh_token == "signed.refresh.token"
 
     def test_login_usecase_updates_existing_session(self):
-        from src.shared.domain.entities.session import Session
-
         user_repo = UserRepositoryMock()
         session_repo = SessionRepositoryMock()
         user = user_repo.users_list[0]
@@ -105,10 +102,10 @@ class TestLoginUsecase:
             "src.modules.login.app.login_usecase._verify_microsoft_id_token",
             return_value={"oid": user.user_id, "preferred_username": user.email},
         ), patch(
-            "src.modules.login.app.login_usecase._sign_access_token",
+            "src.modules.login.app.login_usecase.sign_access_token",
             return_value="signed.access.token",
         ), patch(
-            "src.modules.login.app.login_usecase._sign_refresh_token",
+            "src.modules.login.app.login_usecase.sign_refresh_token",
             return_value="new.refresh.token",
         ):
             usecase(id_token="aaa.bbb.ccc")

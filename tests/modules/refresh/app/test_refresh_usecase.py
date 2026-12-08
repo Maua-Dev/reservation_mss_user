@@ -11,20 +11,22 @@ from src.shared.infra.repositories.user_repository_mock import UserRepositoryMoc
 
 class TestRefreshUsecase:
     def test_refresh_usecase_invalid_jwt_shape(self):
-        session_repo = SessionRepositoryMock()
-        user_repo = UserRepositoryMock()
-        usecase = RefreshUsecase(session_repo=session_repo, user_repo=user_repo)
+        usecase = RefreshUsecase(
+            session_repo=SessionRepositoryMock(),
+            user_repo=UserRepositoryMock(),
+        )
 
         with pytest.raises(InvalidJwtFormat):
             usecase(refresh_token="not-a-jwt")
 
     def test_refresh_usecase_session_not_found(self):
-        session_repo = SessionRepositoryMock()
-        user_repo = UserRepositoryMock()
-        usecase = RefreshUsecase(session_repo=session_repo, user_repo=user_repo)
+        usecase = RefreshUsecase(
+            session_repo=SessionRepositoryMock(),
+            user_repo=UserRepositoryMock(),
+        )
 
         with patch(
-            "src.modules.refresh.app.refresh_usecase._verify_kms_jwt",
+            "src.modules.refresh.app.refresh_usecase.verify_kms_jwt",
             return_value={
                 "user_id": "00000000-0000-0000-0000-000000000099",
                 "typ": "refresh",
@@ -45,7 +47,7 @@ class TestRefreshUsecase:
         usecase = RefreshUsecase(session_repo=session_repo, user_repo=user_repo)
 
         with patch(
-            "src.modules.refresh.app.refresh_usecase._verify_kms_jwt",
+            "src.modules.refresh.app.refresh_usecase.verify_kms_jwt",
             return_value={
                 "user_id": user.user_id,
                 "typ": "refresh",
@@ -66,7 +68,7 @@ class TestRefreshUsecase:
         usecase = RefreshUsecase(session_repo=session_repo, user_repo=user_repo)
 
         with patch(
-            "src.modules.refresh.app.refresh_usecase._verify_kms_jwt",
+            "src.modules.refresh.app.refresh_usecase.verify_kms_jwt",
             return_value={
                 "user_id": user_id,
                 "typ": "refresh",
@@ -87,16 +89,16 @@ class TestRefreshUsecase:
         usecase = RefreshUsecase(session_repo=session_repo, user_repo=user_repo)
 
         with patch(
-            "src.modules.refresh.app.refresh_usecase._verify_kms_jwt",
+            "src.modules.refresh.app.refresh_usecase.verify_kms_jwt",
             return_value={
                 "user_id": user.user_id,
                 "typ": "refresh",
             },
         ), patch(
-            "src.modules.refresh.app.refresh_usecase._sign_access_token",
+            "src.modules.refresh.app.refresh_usecase.sign_access_token",
             return_value="signed.access.token",
         ) as sign_access_mock, patch(
-            "src.modules.refresh.app.refresh_usecase._sign_refresh_token",
+            "src.modules.refresh.app.refresh_usecase.sign_refresh_token",
             return_value="signed.refresh.token",
         ):
             access_token, new_refresh_token, returned_user = usecase(refresh_token=refresh_token)
@@ -105,9 +107,4 @@ class TestRefreshUsecase:
         assert new_refresh_token == "signed.refresh.token"
         assert returned_user.user_id == user.user_id
         assert session_repo.get_session(user.user_id).refresh_token == "signed.refresh.token"
-
-        sign_access_mock.assert_called_once()
-        payload = sign_access_mock.call_args[0][0]
-        assert payload["user_id"] == user.user_id
-        assert payload["role"] == user.role.value
-        assert "exp" in payload
+        sign_access_mock.assert_called_once_with(str(user.user_id), user.role)

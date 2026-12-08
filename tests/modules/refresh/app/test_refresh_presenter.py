@@ -63,13 +63,13 @@ class Test_RefreshPresenter:
         event = build_event(body={"refresh_token": refresh_token})
 
         with patch(
-            "src.modules.refresh.app.refresh_usecase._verify_kms_jwt",
+            "src.modules.refresh.app.refresh_usecase.verify_kms_jwt",
             return_value={"user_id": user.user_id, "typ": "refresh"},
         ), patch(
-            "src.modules.refresh.app.refresh_usecase._sign_access_token",
+            "src.modules.refresh.app.refresh_usecase.sign_access_token",
             return_value="signed.access.token",
         ), patch(
-            "src.modules.refresh.app.refresh_usecase._sign_refresh_token",
+            "src.modules.refresh.app.refresh_usecase.sign_refresh_token",
             return_value="signed.refresh.token",
         ):
             response = lambda_handler(event, None)
